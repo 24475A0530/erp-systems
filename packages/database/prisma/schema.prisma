@@ -1,0 +1,640 @@
+// Enterprise Resource Planning (ERP) System - Core Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// ==========================================
+// 1. TENANTS, USERS & RBAC
+// ==========================================
+
+model Company {
+  id           String   @id @default(uuid())
+  name         String
+  taxId        String   @unique
+  currency     String   @default("USD")
+  email        String
+  phone        String
+  address      String
+  website      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  users                User[]
+  accounts             Account[]
+  journalEntries       JournalEntry[]
+  invoices             Invoice[]
+  payments             Payment[]
+  departments          Department[]
+  employees            Employee[]
+  customers            Customer[]
+  leads                Lead[]
+  opportunities        Opportunity[]
+  quotations           Quotation[]
+  salesOrders          SalesOrder[]
+  suppliers            Supplier[]
+  purchaseRequisitions PurchaseRequisition[]
+  purchaseOrders       PurchaseOrder[]
+  goodsReceipts        GoodsReceipt[]
+  warehouses           Warehouse[]
+  productCategories    ProductCategory[]
+  products             Product[]
+  stockMovements       StockMovement[]
+  boms                 BillOfMaterials[]
+  workCenters          WorkCenter[]
+  workOrders           WorkOrder[]
+  projects             Project[]
+  assets               Asset[]
+  systemSettings       SystemSetting[]
+}
+
+model User {
+  id           String   @id @default(uuid())
+  companyId    String
+  email        String   @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  role         String   @default("USER") // ADMIN, MANAGER, ACCOUNTANT, HR_MANAGER, SALES_REP, INVENTORY_MGR, USER
+  isSuperAdmin Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee     Employee?
+  auditLogs    AuditLog[]
+  tasksAssigned ProjectTask[]
+  notifications Notification[]
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String
+  action    String   // CREATE, UPDATE, DELETE, LOGIN, EXPORT
+  entity    String   // Invoice, Customer, JournalEntry, etc.
+  entityId  String
+  payload   String?  // JSON serialized payload
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// 2. FINANCE & ACCOUNTING
+// ==========================================
+
+model Account {
+  id          String   @id @default(uuid())
+  companyId   String
+  code        String   // e.g. "1010", "2010", "4010"
+  name        String
+  type        String   // ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE
+  balance     Float    @default(0.0)
+  isControl   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  journalLines JournalLine[]
+}
+
+model JournalEntry {
+  id          String   @id @default(uuid())
+  companyId   String
+  entryNumber String   @unique
+  date        DateTime @default(now())
+  description String
+  reference   String?
+  status      String   @default("DRAFT") // DRAFT, POSTED, CANCELLED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines   JournalLine[]
+}
+
+model JournalLine {
+  id             String @id @default(uuid())
+  journalEntryId String
+  accountId      String
+  debit          Float  @default(0.0)
+  credit         Float  @default(0.0)
+  memo           String?
+
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account      Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+model Invoice {
+  id            String   @id @default(uuid())
+  companyId     String
+  customerId    String?
+  supplierId    String?
+  type          String   // SALES, PURCHASE
+  invoiceNumber String   @unique
+  issueDate     DateTime @default(now())
+  dueDate       DateTime
+  subtotal      Float
+  taxTotal      Float
+  total         Float
+  amountPaid    Float    @default(0.0)
+  status        String   @default("UNPAID") // UNPAID, PARTIAL, PAID, OVERDUE, VOID
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company  Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer Customer?     @relation(fields: [customerId], references: [id])
+  supplier Supplier?     @relation(fields: [supplierId], references: [id])
+  lines    InvoiceLine[]
+  payments Payment[]
+}
+
+model InvoiceLine {
+  id          String @id @default(uuid())
+  invoiceId   String
+  description String
+  quantity    Float
+  unitPrice   Float
+  lineTotal   Float
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+model Payment {
+  id            String   @id @default(uuid())
+  companyId     String
+  invoiceId     String
+  paymentNumber String   @unique
+  amount        Float
+  paymentDate   DateTime @default(now())
+  method        String   // BANK_TRANSFER, CREDIT_CARD, CHECK, CASH
+  reference     String?
+  createdAt     DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// 3. HUMAN RESOURCE MANAGEMENT (HRMS)
+// ==========================================
+
+model Department {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  budget    Float    @default(0.0)
+  createdAt DateTime @default(now())
+
+  company              Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employees            Employee[]
+  purchaseRequisitions PurchaseRequisition[]
+}
+
+model Employee {
+  id           String   @id @default(uuid())
+  companyId    String
+  departmentId String?
+  userId       String?  @unique
+  employeeCode String   @unique
+  firstName    String
+  lastName     String
+  email        String
+  phone        String?
+  designation  String
+  hireDate     DateTime
+  baseSalary   Float
+  status       String   @default("ACTIVE") // ACTIVE, ON_LEAVE, TERMINATED
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department    Department?    @relation(fields: [departmentId], references: [id])
+  user          User?          @relation(fields: [userId], references: [id])
+  attendances   Attendance[]
+  leaveRequests LeaveRequest[]
+  payrolls      Payroll[]
+}
+
+model Attendance {
+  id         String    @id @default(uuid())
+  employeeId String
+  date       DateTime
+  checkIn    DateTime?
+  checkOut   DateTime?
+  status     String    @default("PRESENT") // PRESENT, ABSENT, LATE, HALF_DAY, LEAVE
+  hoursWorked Float    @default(0.0)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+}
+
+model LeaveRequest {
+  id         String   @id @default(uuid())
+  employeeId String
+  leaveType  String   // ANNUAL, SICK, MATERNITY, UNPAID
+  startDate  DateTime
+  endDate    DateTime
+  days       Int
+  reason     String
+  status     String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  createdAt  DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+}
+
+model Payroll {
+  id         String   @id @default(uuid())
+  employeeId String
+  period     String   // e.g. "2026-08"
+  baseSalary Float
+  bonus      Float    @default(0.0)
+  deductions Float    @default(0.0)
+  netSalary  Float
+  paymentDate DateTime
+  status     String   @default("PROCESSED") // PENDING, PROCESSED, PAID
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// 4. CRM & CUSTOMER MANAGEMENT
+// ==========================================
+
+model Customer {
+  id          String   @id @default(uuid())
+  companyId   String
+  code        String   @unique
+  name        String
+  companyName String?
+  email       String
+  phone       String?
+  address     String?
+  creditLimit Float    @default(10000.0)
+  status      String   @default("ACTIVE")
+  createdAt   DateTime @default(now())
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices    Invoice[]
+  quotations  Quotation[]
+  salesOrders SalesOrder[]
+}
+
+model Lead {
+  id          String   @id @default(uuid())
+  companyId   String
+  title       String
+  contactName String
+  email       String
+  phone       String?
+  source      String   // WEBSITE, REFERRAL, EVENT, COLD_CALL
+  status      String   @default("NEW") // NEW, CONTACTED, QUALIFIED, LOST
+  estimatedValue Float @default(0.0)
+  createdAt   DateTime @default(now())
+
+  company       Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  opportunities Opportunity[]
+}
+
+model Opportunity {
+  id          String   @id @default(uuid())
+  companyId   String
+  leadId      String?
+  title       String
+  value       Float
+  stage       String   @default("QUALIFICATION") // QUALIFICATION, PROPOSAL, NEGOTIATION, WON, LOST
+  probability Int      @default(50) // Percentage
+  closeDate   DateTime
+  createdAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lead    Lead?   @relation(fields: [leadId], references: [id])
+}
+
+// ==========================================
+// 5. SALES & DISTRIBUTION
+// ==========================================
+
+model Quotation {
+  id          String   @id @default(uuid())
+  companyId   String
+  customerId  String
+  quoteNumber String   @unique
+  date        DateTime @default(now())
+  validUntil  DateTime
+  subtotal    Float
+  taxTotal    Float
+  total       Float
+  status      String   @default("DRAFT") // DRAFT, SENT, ACCEPTED, REJECTED
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer    Customer     @relation(fields: [customerId], references: [id])
+  salesOrders SalesOrder[]
+}
+
+model SalesOrder {
+  id          String   @id @default(uuid())
+  companyId   String
+  customerId  String
+  quotationId String?
+  orderNumber String   @unique
+  orderDate   DateTime @default(now())
+  status      String   @default("PENDING") // PENDING, PROCESSING, SHIPPED, COMPLETED, CANCELLED
+  totalAmount Float
+  createdAt   DateTime @default(now())
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer    Customer         @relation(fields: [customerId], references: [id])
+  quotation   Quotation?       @relation(fields: [quotationId], references: [id])
+  lines       SalesOrderLine[]
+}
+
+model SalesOrderLine {
+  id           String @id @default(uuid())
+  salesOrderId String
+  productId    String
+  quantity     Float
+  unitPrice    Float
+  lineTotal    Float
+
+  salesOrder SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  product    Product    @relation(fields: [productId], references: [id])
+}
+
+// ==========================================
+// 6. PROCUREMENT & PURCHASING
+// ==========================================
+
+model Supplier {
+  id          String   @id @default(uuid())
+  companyId   String
+  code        String   @unique
+  name        String
+  contactName String?
+  email       String
+  phone       String?
+  address     String?
+  rating      Float    @default(5.0)
+  createdAt   DateTime @default(now())
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+  invoices       Invoice[]
+}
+
+model PurchaseRequisition {
+  id           String   @id @default(uuid())
+  companyId    String
+  departmentId String
+  reqNumber    String   @unique
+  requestedBy  String
+  requiredDate DateTime
+  status       String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  createdAt    DateTime @default(now())
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id])
+}
+
+model PurchaseOrder {
+  id          String   @id @default(uuid())
+  companyId   String
+  supplierId  String
+  poNumber    String   @unique
+  orderDate   DateTime @default(now())
+  status      String   @default("ISSUED") // DRAFT, ISSUED, RECEIVED, COMPLETED, CANCELLED
+  totalAmount Float
+  createdAt   DateTime @default(now())
+
+  company       Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  supplier      Supplier            @relation(fields: [supplierId], references: [id])
+  lines         PurchaseOrderLine[]
+  goodsReceipts GoodsReceipt[]
+}
+
+model PurchaseOrderLine {
+  id              String @id @default(uuid())
+  purchaseOrderId String
+  productId       String
+  quantity        Float
+  unitPrice       Float
+  lineTotal       Float
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product       Product       @relation(fields: [productId], references: [id])
+}
+
+model GoodsReceipt {
+  id              String   @id @default(uuid())
+  companyId       String
+  purchaseOrderId String
+  grnNumber       String   @unique
+  receivedDate    DateTime @default(now())
+  status          String   @default("VERIFIED") // PENDING, VERIFIED, REJECTED
+
+  company       Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+}
+
+// ==========================================
+// 7. INVENTORY & WAREHOUSE MANAGEMENT
+// ==========================================
+
+model Warehouse {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String   @unique
+  name      String
+  location  String
+  capacity  Float    @default(10000.0)
+  createdAt DateTime @default(now())
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  stockMovements StockMovement[]
+}
+
+model ProductCategory {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  products Product[]
+}
+
+model Product {
+  id            String   @id @default(uuid())
+  companyId     String
+  categoryId    String?
+  sku           String   @unique
+  name          String
+  description   String?
+  unitOfMeasure String   @default("PCS") // PCS, KG, LTR, BOX
+  unitPrice     Float
+  costPrice     Float
+  stockQuantity Float    @default(0.0)
+  reorderLevel  Float    @default(10.0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category           ProductCategory?    @relation(fields: [categoryId], references: [id])
+  stockMovements     StockMovement[]
+  salesOrderLines    SalesOrderLine[]
+  purchaseOrderLines PurchaseOrderLine[]
+  boms               BillOfMaterials[]
+  bomItems           BOMItem[]
+}
+
+model StockMovement {
+  id          String   @id @default(uuid())
+  companyId   String
+  productId   String
+  warehouseId String
+  type        String   // INBOUND, OUTBOUND, TRANSFER, ADJUSTMENT
+  quantity    Float
+  reference   String?  // PO#, SO#, GRN#
+  date        DateTime @default(now())
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  product   Product   @relation(fields: [productId], references: [id])
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id])
+}
+
+// ==========================================
+// 8. MANUFACTURING & PRODUCTION
+// ==========================================
+
+model BillOfMaterials {
+  id        String   @id @default(uuid())
+  companyId String
+  productId String
+  bomNumber String   @unique
+  name      String
+  totalCost Float    @default(0.0)
+  createdAt DateTime @default(now())
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  product    Product     @relation(fields: [productId], references: [id])
+  items      BOMItem[]
+  workOrders WorkOrder[]
+}
+
+model BOMItem {
+  id            String @id @default(uuid())
+  bomId         String
+  rawMaterialId String
+  quantity      Float
+  unitCost      Float
+
+  bom         BillOfMaterials @relation(fields: [bomId], references: [id], onDelete: Cascade)
+  rawMaterial Product         @relation(fields: [rawMaterialId], references: [id])
+}
+
+model WorkCenter {
+  id          String   @id @default(uuid())
+  companyId   String
+  code        String   @unique
+  name        String
+  hourlyRate  Float    @default(50.0)
+  capacityHrs Float    @default(40.0)
+  createdAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model WorkOrder {
+  id                String   @id @default(uuid())
+  companyId         String
+  bomId             String
+  orderNumber       String   @unique
+  quantityToProduce Float
+  status            String   @default("PLANNED") // PLANNED, IN_PROGRESS, COMPLETED, CANCELLED
+  startDate         DateTime
+  endDate           DateTime
+  createdAt         DateTime @default(now())
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bom     BillOfMaterials @relation(fields: [bomId], references: [id])
+}
+
+// ==========================================
+// 9. PROJECT & ASSET MANAGEMENT
+// ==========================================
+
+model Project {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String   @unique
+  name      String
+  status    String   @default("IN_PROGRESS") // PLANNING, IN_PROGRESS, ON_HOLD, COMPLETED
+  budget    Float    @default(0.0)
+  startDate DateTime
+  endDate   DateTime
+  createdAt DateTime @default(now())
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tasks   ProjectTask[]
+}
+
+model ProjectTask {
+  id           String   @id @default(uuid())
+  projectId    String
+  assignedToId String?
+  title        String
+  status       String   @default("TODO") // TODO, IN_PROGRESS, REVIEW, DONE
+  priority     String   @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  hoursLogged  Float    @default(0.0)
+  createdAt    DateTime @default(now())
+
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignedTo User?   @relation(fields: [assignedToId], references: [id])
+}
+
+model Asset {
+  id               String   @id @default(uuid())
+  companyId        String
+  assetTag         String   @unique
+  name             String
+  purchaseDate     DateTime
+  cost             Float
+  currentValuation Float
+  status           String   @default("OPERATIONAL") // OPERATIONAL, IN_MAINTENANCE, DISPOSED
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// 10. SYSTEM SETTINGS & NOTIFICATIONS
+// ==========================================
+
+model SystemSetting {
+  id        String   @id @default(uuid())
+  companyId String
+  key       String
+  value     String
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
